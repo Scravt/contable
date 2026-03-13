@@ -1,0 +1,91 @@
+@startuml
+skinparam handwritten false
+skinparam backgroundColor #FFFFFF
+
+title Flujo de Datos y Vinculaciones - prueba.py
+
+package "PASO 1: Archivos Banco" {
+  [Archivos 386MTER*.txt] as banco
+  node "Parseo Archivos Banco" as p1
+  usecase "dict_ancho_fijo\n{comprobante: [pagos...]}" as dict_banco
+  banco --> p1
+  p1 --> dict_banco : Extrae:\n- concepto\n- importe\n- fecha\n- usado=False
+}
+
+package "PASO 1.5: Barandilla" {
+  [barandilla.csv] as barandilla
+  node "Extraer Periodos" as p1_5
+  usecase "dict_barandilla\n{id_doc: 'Mes-Año'}" as dict_barandilla_map
+  barandilla --> p1_5
+  p1_5 --> dict_barandilla_map : Asigna:\n- ID -> Periodo
+}
+
+package "PASO 2: Cargar CSVs y Vincular" {
+  [TABLA_PAGOS_EXTERNOS.csv] as tabla_pagos
+  [ListadoPagos.csv] as listado_pagos
+  [empresas.csv] as empresas
+  
+  node "Cargar Listado\ndf_listado" as df_list
+  node "Cargar Empresas\ndf_empresas" as df_emp
+  node "Cargar Tabla Externa\ndf_tabla" as df_tab
+  
+  listado_pagos --> df_list
+  empresas --> df_emp
+  tabla_pagos --> df_tab
+  
+  node "Vincular Comprobante con Periodo" as p2
+  usecase "dict_comp_periodo\n{comprobante: periodo}" as dict_compper
+  
+  df_tab --> p2 : Lee IDBARANDILLA
+  dict_barandilla_map --> p2 : Mapea Periodo
+  p2 --> dict_compper
+}
+
+package "PASO 3: Agrupación" {
+  node "Crear dict_empresas" as p3_emp
+  usecase "dict_empresas\n{CUIT: nrocuenta}" as dict_emp_map
+  df_emp --> p3_emp
+  p3_emp --> dict_emp_map
+  
+  node "Agrupar Comprobantes\npor NroCuenta" as p3_comp
+  df_tab --> p3_comp
+  
+  node "Construir Estado Comprobantes" as p3_estado
+  usecase "dict_estado_comprobantes\n{nrocuenta: {comprobante: pagos+periodo}}" as estado_comp
+  
+  p3_comp --> p3_estado
+  dict_banco --> p3_estado : Pagos
+  dict_compper --> p3_estado : Periodo Real
+  p3_estado --> estado_comp
+}
+
+package "PASO 4: Enriquecimiento (Cruce)" {
+  node "Cruzar Listado con Pagos (Reglas)" as p4
+  
+  df_list --> p4 : Itera filas\n(CUIT, PERIODO)
+  dict_emp_map --> p4 : Obtiene NroCuenta
+  estado_comp --> p4 : Obtiene Pagos
+  
+  usecase "Aplica Reglas por Concepto:\n- 127/128 (LEY, DIGITAL)\n- 125, Otros" as reglas
+  p4 --> reglas
+  
+  node "Actualizar df_listado:\nMonto_127_128\n_Monto_Otros_Conceptos" as act_listado
+  reglas --> act_listado
+  act_listado --> dict_banco : Marca\npago['usado'] = True
+}
+
+package "PASO 5: Reporte Huérfanos" {
+  node "Buscar pagos no usados" as p5
+  dict_banco --> p5 : Filtra pago['usado'] == False
+  dict_compper --> p5 : Obtiene periodo o motivo
+  
+  [Pagos_Huerfanos_Reporte.csv] as rep_huerfanos
+  p5 --> rep_huerfanos : Exporta df_huerfanos
+}
+
+package "PASO 6: Exportación Principal" {
+  [ListadoPagos_Enriquecido.csv] as listado_enriquecido
+  act_listado --> listado_enriquecido : Exporta df_listado actualizado
+}
+
+@enduml
